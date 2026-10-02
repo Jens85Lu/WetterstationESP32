@@ -10,3 +10,6 @@ include/secrets.h
 Fragen.txt
 MQTT*
 Lernpfad.txt
+Curriculum.txt
+.credentials.txt
+

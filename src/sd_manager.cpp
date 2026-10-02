@@ -7,7 +7,6 @@
 
 #define SD_CS 5
 
-
 static bool sdReady = false;
 
 static unsigned long lastSDWrite = 0;
@@ -16,7 +15,6 @@ bool sd_wasRecentlyWritten()
 {
     return (millis() - lastSDWrite) < 2000;
 }
-
 
 // =========================
 // SD initialisieren
@@ -52,7 +50,6 @@ void sd_init()
     );
 }
 
-
 // =========================
 // SD Status
 // =========================
@@ -62,12 +59,11 @@ bool sd_isReady()
     return sdReady;
 }
 
-
 // ==================================
 // Jahresverzeichnis sicherstellen
 // ==================================
 
-bool sd_ensureYearDirectory(int year)
+bool sd_ensureFolder(int year, int month)
 {
     if (!SD.exists("/weather"))
     {
@@ -88,7 +84,7 @@ bool sd_ensureYearDirectory(int year)
         if (!SD.mkdir(yearPath))
         {
             Serial.print(
-                "FEHLER: Jahresverzeichnis konnte nicht angelegt werden: "
+                "FEHLER: Jahresordner konnte nicht angelegt werden: "
             );
             Serial.println(yearPath);
 
@@ -96,9 +92,26 @@ bool sd_ensureYearDirectory(int year)
         }
     }
 
+    char monthName[3];
+    snprintf(monthName, sizeof(monthName), "%02d", month);
+
+    String monthPath = yearPath + "/" + String(monthName);
+
+    if (!SD.exists(monthPath))
+    {
+        if (!SD.mkdir(monthPath))
+        {
+            Serial.print(
+                "FEHLER: Monatsordner konnte nicht angelegt werden: "
+            );
+            Serial.println(monthPath);
+
+            return false;
+        }
+    }
+
     return true;
 }
-
 
 // =========================
 // Daten speichern
@@ -129,50 +142,31 @@ void sd_saveData(
         return;
     }
 
-    // Aktuelle Zeit holen
-
-    struct tm timeinfo;
-
-    if (!getTimeInfo(timeinfo))
-    {
-        Serial.println(
-            "Zeitinfo konnte nicht gelesen werden - "
-            "Speichern uebersprungen."
-        );
-
-        return;
-    }
-
-    // ISO-Jahr und ISO-Woche bestimmen
-
-    WeekInfo weekInfo = getWeekInfo(timeinfo);
-
-    // Jahresverzeichnis sicherstellen
-
-    if (!sd_ensureYearDirectory(weekInfo.year))
+    if (!sd_ensureFolder(app.year, app.month))
     {
         return;
     }
 
     // Dateiname bestimmen
 
-    std::string filename = sd_getWeekFilename(weekInfo);
+    String timestamp = getTimestamp(app);
+    String filePath = sd_getFilePath(timestamp);
 
-    bool fileExists = SD.exists(filename.c_str());
+    bool fileExists = SD.exists(filePath.c_str());
 
-    // Wochen-Datei öffnen
+    // Tages-Datei öffnen
 
     File file = SD.open(
-        filename.c_str(),
+        filePath.c_str(),
         FILE_APPEND
     );
 
     if (!file)
     {
         Serial.print(
-            "FEHLER: Wochen-Datei konnte nicht geoeffnet werden: "
+            "FEHLER: Tages-Datei konnte nicht geoeffnet werden: "
         );
-        Serial.println(filename.c_str());
+        Serial.println(filePath.c_str());
 
         sdReady = false;
         return;
@@ -186,15 +180,13 @@ void sd_saveData(
             "Zeit,Temperatur,Feuchte,Druck,Millis"
         );
 
-        Serial.print("SD: Neue Wochen-Datei angelegt: ");
-        Serial.println(filename.c_str());
+        Serial.print("SD: Neue Tages-Datei angelegt: ");
+        Serial.println(filePath.c_str());
     }
 
-    // Zeitstempel
+    // Datei schreiben
 
-    file.print(getTimestamp(app));
-
-    // Werte
+    file.print(timestamp);
 
     file.print(",");
     file.print(meanTemp, 2);
@@ -212,7 +204,8 @@ void sd_saveData(
 
     lastSDWrite = millis();
 
-    Serial.println("SD: Messwert gespeichert.");
+    Serial.print("SD: Messwert gespeichert: ");
+    Serial.println(timestamp);
     Serial.print("T= ");
     Serial.print(meanTemp);
     Serial.print(", ");
@@ -221,65 +214,216 @@ void sd_saveData(
     Serial.print(", ");
     Serial.print("P= ");
     Serial.println(meanPressure);
-
 }
 
 String sd_getFirstTimestamp()
 {
-    if (!sdReady)
+    File weatherDir = SD.open("/weather");
+
+    if (!weatherDir || !weatherDir.isDirectory())
     {
+        Serial.println("FEHLER: /weather konnte nicht geoeffnet werden.");
         return "";
     }
 
-    WeekInfo firstWeek;
+    // --------------------------------------------------
+    // 1. Kleinstes Jahr suchen
+    // --------------------------------------------------
 
-    if (!sd_getFirstWeek(firstWeek))
+    int minYear = 0;
+    bool foundYear = false;
+
+    File entry;
+
+    while (entry = weatherDir.openNextFile())
+    {
+        if (!entry.isDirectory())
+        {
+            entry.close();
+            continue;
+        }
+
+        String name = entry.name();
+
+        // Nur Jahresordner berücksichtigen
+        int currentYear = name.substring(
+            name.lastIndexOf('/') + 1
+        ).toInt();
+
+        entry.close();
+
+        if (!foundYear || currentYear < minYear)
+        {
+            minYear = currentYear;
+            foundYear = true;
+        }
+    }
+
+    weatherDir.close();
+
+    if (!foundYear)
+    {
+        Serial.println("FEHLER: Kein Jahresordner gefunden.");
+        return "";
+    }
+
+    // --------------------------------------------------
+    // 2. Kleinsten Monat suchen
+    // --------------------------------------------------
+
+    String yearPath =
+        "/weather/" + String(minYear);
+
+    File yearDir = SD.open(yearPath);
+
+    if (!yearDir || !yearDir.isDirectory())
+    {
+        Serial.println("FEHLER: Jahresordner konnte nicht geoeffnet werden.");
+        return "";
+    }
+
+    int minMonth = 0;
+    bool foundMonth = false;
+
+    while (entry = yearDir.openNextFile())
+    {
+        if (!entry.isDirectory())
+        {
+            entry.close();
+            continue;
+        }
+
+        String name = entry.name();
+
+        int currentMonth = name.substring(
+            name.lastIndexOf('/') + 1
+        ).toInt();
+
+        entry.close();
+
+        if (!foundMonth || currentMonth < minMonth)
+        {
+            minMonth = currentMonth;
+            foundMonth = true;
+        }
+    }
+
+    yearDir.close();
+
+    if (!foundMonth)
+    {
+        Serial.println("FEHLER: Kein Monatsordner gefunden.");
+        return "";
+    }
+
+    // --------------------------------------------------
+    // 3. Kleinste Tagesdatei suchen
+    // --------------------------------------------------
+
+    char monthName[3];
+
+    snprintf(
+        monthName,
+        sizeof(monthName),
+        "%02d",
+        minMonth
+    );
+
+    String monthPath =
+        yearPath + "/" + String(monthName);
+
+    File monthDir = SD.open(monthPath);
+
+    if (!monthDir || !monthDir.isDirectory())
     {
         Serial.println(
-            "FEHLER: Erste Woche konnte nicht bestimmt werden."
+            "FEHLER: Monatsordner konnte nicht geoeffnet werden."
         );
 
         return "";
     }
 
-    String filename =
-        "/weather/" +
-        String(firstWeek.year) +
-        "/weather_" +
-        String(firstWeek.year) +
-        "-W" +
-        String(firstWeek.week) +
-        ".csv";
+    String firstFile = "";
+    String firstDate = "";
+
+    while (entry = monthDir.openNextFile())
+    {
+        if (entry.isDirectory())
+        {
+            entry.close();
+            continue;
+        }
+
+        String name = entry.name();
+
+        if (name.endsWith(".csv"))
+        {
+            // Dateiname:
+            // weather_2026-09-21.csv
+
+            int start = name.indexOf("weather_");
+
+            if (start != -1)
+            {
+                String date =
+                    name.substring(
+                        start + 8,
+                        start + 18
+                    );
+
+                if (firstDate == "" ||
+                    date < firstDate)
+                {
+                    firstDate = date;
+                    firstFile = name;
+                }
+            }
+        }
+
+        entry.close();
+    }
+
+    monthDir.close();
+
+    if (firstFile == "")
+    {
+        Serial.println(
+            "FEHLER: Keine Tagesdatei gefunden."
+        );
+
+        return "";
+    }
+
+    Serial.print("Erste Tagesdatei: ");
+    Serial.println(firstFile);
+
+    // --------------------------------------------------
+    // 4. Erste Datenzeile lesen
+    // --------------------------------------------------
+
+    String filePath = monthPath + "/" + firstFile;
 
     File file = SD.open(
-        filename,
+        filePath.c_str(),
         FILE_READ
     );
 
     if (!file)
     {
-        Serial.print(
-            "FEHLER: Wochen-Datei konnte nicht gelesen werden: "
-        );
-        Serial.println(filename);
-
+        Serial.println("FEHLER: Erste Tagesdatei konnte nicht geoeffnet werden.");
         return "";
     }
 
-    // Header überspringen
-    if (!file.available())
-    {
-        file.close();
-        return "";
-    }
-
-    file.readStringUntil('\n');
-
-    // Erste Datenzeile suchen
     while (file.available())
     {
         String line = file.readStringUntil('\n');
         line.trim();
+
+        // Header überspringen
+        if (line == "Zeit,Temperatur,Feuchte,Druck,Millis")
+        {
+            continue;
+        }
 
         if (line.length() == 0)
         {
@@ -293,64 +437,217 @@ String sd_getFirstTimestamp()
             continue;
         }
 
-        String firstTimestamp =
-            line.substring(0, comma);
-
-        if (firstTimestamp.length() == 0)
-        {
-            continue;
-        }
+        String timestamp = line.substring(0, comma);
 
         file.close();
 
-        return firstTimestamp;
+        return timestamp;
     }
 
     file.close();
 
+    Serial.println("FEHLER: Keine Messdaten in erster Tagesdatei.");
     return "";
 }
 
-String sd_getLatestTimestamp()
+String sd_getLastTimestamp()
 {
-    if (!sdReady)
+    File weatherDir = SD.open("/weather");
+
+    if (!weatherDir || !weatherDir.isDirectory())
     {
+        Serial.println("FEHLER: /weather konnte nicht geoeffnet werden.");
         return "";
     }
 
-    WeekInfo latestWeek;
+    // --------------------------------------------------
+    // 1. Groesstes Jahr suchen
+    // --------------------------------------------------
 
-    if (!sd_getLatestWeek(latestWeek))
+    int maxYear = 0;
+    bool foundYear = false;
+
+    File entry;
+
+    while (entry = weatherDir.openNextFile())
+    {
+        if (!entry.isDirectory())
+        {
+            entry.close();
+            continue;
+        }
+
+        String name = entry.name();
+
+        int currentYear = name.substring(
+            name.lastIndexOf('/') + 1
+        ).toInt();
+
+        entry.close();
+
+        if (!foundYear || currentYear > maxYear)
+        {
+            maxYear = currentYear;
+            foundYear = true;
+        }
+    }
+
+    weatherDir.close();
+
+    if (!foundYear)
+    {
+        Serial.println("FEHLER: Kein Jahresordner gefunden.");
+        return "";
+    }
+
+    // --------------------------------------------------
+    // 2. Groessten Monat suchen
+    // --------------------------------------------------
+
+    String yearPath =
+        "/weather/" + String(maxYear);
+
+    File yearDir = SD.open(yearPath);
+
+    if (!yearDir || !yearDir.isDirectory())
+    {
+        Serial.println("FEHLER: Jahresordner konnte nicht geoeffnet werden.");
+        return "";
+    }
+
+    int maxMonth = 0;
+    bool foundMonth = false;
+
+    while (entry = yearDir.openNextFile())
+    {
+        if (!entry.isDirectory())
+        {
+            entry.close();
+            continue;
+        }
+
+        String name = entry.name();
+
+        int currentMonth = name.substring(
+            name.lastIndexOf('/') + 1
+        ).toInt();
+
+        entry.close();
+
+        if (!foundMonth || currentMonth > maxMonth)
+        {
+            maxMonth = currentMonth;
+            foundMonth = true;
+        }
+    }
+
+    yearDir.close();
+
+    if (!foundMonth)
+    {
+        Serial.println("FEHLER: Kein Monatsordner gefunden.");
+        return "";
+    }
+
+    // --------------------------------------------------
+    // 3. Groesste Tagesdatei suchen
+    // --------------------------------------------------
+
+    char monthName[3];
+
+    snprintf(
+        monthName,
+        sizeof(monthName),
+        "%02d",
+        maxMonth
+    );
+
+    String monthPath =
+        yearPath + "/" + String(monthName);
+
+    File monthDir = SD.open(monthPath);
+
+    if (!monthDir || !monthDir.isDirectory())
     {
         Serial.println(
-            "FEHLER: Could not retrieve latest week."
+            "FEHLER: Monatsordner konnte nicht geoeffnet werden."
         );
 
         return "";
     }
 
-    String filename =
-        "/weather/" +
-        String(latestWeek.year) +
-        "/weather_" +
-        String(latestWeek.year) +
-        "-W" +
-        String(latestWeek.week) +
-        ".csv";
+    String lastFile = "";
+    String lastDate = "";
+
+    while (entry = monthDir.openNextFile())
+    {
+        if (entry.isDirectory())
+        {
+            entry.close();
+            continue;
+        }
+
+        String name = entry.name();
+
+        if (name.endsWith(".csv"))
+        {
+            // Dateiname:
+            // weather_2026-09-23.csv
+
+            int start = name.indexOf("weather_");
+
+            if (start != -1)
+            {
+                String date =
+                    name.substring(
+                        start + 8,
+                        start + 18
+                    );
+
+                if (lastDate == "" ||
+                    date > lastDate)
+                {
+                    lastDate = date;
+                    lastFile = name;
+                }
+            }
+        }
+
+        entry.close();
+    }
+
+    monthDir.close();
+
+    if (lastFile == "")
+    {
+        Serial.println(
+            "FEHLER: Keine Tagesdatei gefunden."
+        );
+
+        return "";
+    }
+
+    Serial.print("Letzte Tagesdatei: ");
+    Serial.println(lastFile);
+
+    // --------------------------------------------------
+    // 4. Letzten Zeitstempel der Datei lesen
+    // --------------------------------------------------
+
+    String filePath = monthPath + "/" + lastFile;
 
     File file = SD.open(
-        filename,
+        filePath.c_str(),
         FILE_READ
     );
 
     if (!file)
     {
-        Serial.println("FEHLER: Wochendatei konnte nicht gelesen werden:");
-        Serial.println(filename);
+        Serial.println("FEHLER: Letzte Tagesdatei konnte nicht geoeffnet werden.");
         return "";
     }
 
-    String latestTimestamp = "";
+    String lastTimestamp = "";
 
     while (file.available())
     {
@@ -363,6 +660,11 @@ String sd_getLatestTimestamp()
             continue;
         }
 
+        if (line.length() == 0)
+        {
+            continue;
+        }
+
         int comma = line.indexOf(',');
 
         if (comma == -1)
@@ -370,289 +672,18 @@ String sd_getLatestTimestamp()
             continue;
         }
 
-        String timestamp = line.substring(0, comma);
-
-        // Ungültige Zeile überspringen
-        if (timestamp.length() == 0)
-        {
-            continue;
-        }
-
-        latestTimestamp = timestamp;
+        lastTimestamp = line.substring(0, comma);
     }
 
     file.close();
 
-    return latestTimestamp;
-}
-
-bool sd_weekFileHasData(const String& filename)
-{
-    File weekFile = SD.open(filename, FILE_READ);
-
-    if (!weekFile)
+    if (lastTimestamp == "")
     {
-        return false;
+        Serial.println("FEHLER: Keine Messdaten in letzter Tagesdatei.");
+        return "";
     }
 
-    // Header überspringen
-    if (!weekFile.available())
-    {
-        weekFile.close();
-        return false;
-    }
-
-    weekFile.readStringUntil('\n');
-
-    // Gibt es danach eine Datenzeile?
-    while (weekFile.available())
-    {
-        String line = weekFile.readStringUntil('\n');
-        line.trim();
-
-        if (line.length() > 0)
-        {
-            weekFile.close();
-            return true;
-        }
-    }
-
-    weekFile.close();
-    return false;
-}
-
-bool sd_getFirstWeek(WeekInfo& firstWeek)
-{
-    if (!sdReady)
-    {
-        return false;
-    }
-
-    File root = SD.open("/weather");
-
-    if (!root || !root.isDirectory())
-    {
-        Serial.println(
-            "FEHLER: /weather konnte nicht geoeffnet werden."
-        );
-
-        return false;
-    }
-
-    int firstYear = 0;
-    int firstWeekNumber = 0;
-
-    File entry = root.openNextFile();
-
-    while (entry)
-    {
-        if (entry.isDirectory())
-        {
-            String yearName = entry.name();
-
-            int year = yearName.toInt();
-
-            String yearPath =
-                "/weather/" + yearName;
-
-            File yearDir = SD.open(yearPath);
-
-            if (yearDir && yearDir.isDirectory())
-            {
-                File weekFile = yearDir.openNextFile();
-
-                while (weekFile)
-                {
-                    if (!weekFile.isDirectory())
-                    {
-                        String filename =
-                            weekFile.name();
-
-                        String prefix =
-                            "weather_" +
-                            yearName +
-                            "-W";
-
-                        if (
-                            filename.startsWith(prefix) &&
-                            filename.endsWith(".csv")
-                        )
-                        {
-                            String weekString =
-                                filename.substring(
-                                    prefix.length(),
-                                    filename.length() - 4
-                                );
-
-                            int week =
-                                weekString.toInt();
-
-                            if (week >= 1 && week <= 53)
-                            {
-                                String fullPath =
-                                    yearPath +
-                                    "/" +
-                                    filename;
-
-                                if (sd_weekFileHasData(fullPath))
-                                {
-                                    if (
-                                        firstYear == 0 ||
-                                        year < firstYear ||
-                                        (
-                                            year == firstYear &&
-                                            week < firstWeekNumber
-                                        )
-                                    )
-                                    {
-                                        firstYear = year;
-                                        firstWeekNumber = week;
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    weekFile.close();
-                    weekFile = yearDir.openNextFile();
-                }
-
-                yearDir.close();
-            }
-        }
-
-        entry.close();
-        entry = root.openNextFile();
-    }
-
-    root.close();
-
-    if (firstYear == 0)
-    {
-        return false;
-    }
-
-    firstWeek.year = firstYear;
-    firstWeek.week = firstWeekNumber;
-
-    return true;
-}
-
-
-bool sd_getLatestWeek(WeekInfo& latestWeek)
-{
-    if (!sdReady)
-    {
-        return false;
-    }
-
-    File root = SD.open("/weather");
-
-    if (!root || !root.isDirectory())
-    {
-        Serial.println(
-            "FEHLER: /weather konnte nicht geoeffnet werden."
-        );
-
-        return false;
-    }
-
-    int latestYear = 0;
-    int latestWeekNumber = 0;
-
-    File entry = root.openNextFile();
-
-    while (entry)
-    {
-        if (entry.isDirectory())
-        {
-            String yearName = entry.name();
-
-            int year = yearName.toInt();
-
-            String yearPath =
-                "/weather/" + yearName;
-
-            File yearDir = SD.open(yearPath);
-
-            if (yearDir && yearDir.isDirectory())
-            {
-                File weekFile = yearDir.openNextFile();
-
-                while (weekFile)
-                {
-                    if (!weekFile.isDirectory())
-                    {
-                        String filename =
-                            weekFile.name();
-
-                        String prefix =
-                            "weather_" +
-                            yearName +
-                            "-W";
-
-                        if (
-                            filename.startsWith(prefix) &&
-                            filename.endsWith(".csv")
-                        )
-                        {
-                            String weekString =
-                                filename.substring(
-                                    prefix.length(),
-                                    filename.length() - 4
-                                );
-
-                            int week =
-                                weekString.toInt();
-
-                            if (week >= 1 && week <= 53)
-                            {
-                                String fullPath =
-                                    yearPath +
-                                    "/" +
-                                    filename;
-
-                                if (sd_weekFileHasData(fullPath))
-                                {
-                                    if (
-                                        year > latestYear ||
-                                        (
-                                            year == latestYear &&
-                                            week > latestWeekNumber
-                                        )
-                                    )
-                                    {
-                                        latestYear = year;
-                                        latestWeekNumber = week;
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    weekFile.close();
-                    weekFile = yearDir.openNextFile();
-                }
-
-                yearDir.close();
-            }
-        }
-
-        entry.close();
-        entry = root.openNextFile();
-    }
-
-    root.close();
-
-    if (latestYear == 0)
-    {
-        return false;
-    }
-
-    latestWeek.year = latestYear;
-    latestWeek.week = latestWeekNumber;
-
-    return true;
+    return lastTimestamp;
 }
 
 String sd_getSyncInfo()
@@ -661,7 +692,7 @@ String sd_getSyncInfo()
         return "{\"error\":\"sd not ready\"}";
 
    String firstTimestamp = sd_getFirstTimestamp();
-   String lastTimestamp = sd_getLatestTimestamp();
+   String lastTimestamp = sd_getLastTimestamp();
 
    if (
         firstTimestamp.length() == 0 ||
@@ -684,181 +715,161 @@ String sd_getSyncInfo()
     return output;
 }
 
-String sd_readHistoryIntervals(JsonArray& intervals)
+String sd_getFilePath(const String& timestamp)
 {
-    WeekInfo firstWeek;
-    WeekInfo lastWeek;
+    String year =
+        timestamp.substring(0, 4);
 
-    if (!getHistoryWeekRange(intervals, firstWeek, lastWeek))
-    {
-        return "{\"error\":\"invalid history intervals\"}";
-    }
+    String month =
+        timestamp.substring(5, 7);
 
-    WeekInfo currentWeek = firstWeek;
+    String day =
+        timestamp.substring(8, 10);
 
+    String filename =
+        "/weather/" +
+        year +
+        "/" +
+        month +
+        "/weather_" +
+        year +
+        "-" +
+        month +
+        "-" +
+        day +
+        ".csv";
+
+    return filename;
+}
+
+void sd_readHistoryMQTT(JsonObject& interval)
+{
     JsonDocument doc;
     doc["type"] = "history";
     JsonArray history = doc["history"].to<JsonArray>();
 
+    const char* from = interval["from"];
+    const char* to = interval["to"];
+
+    String fromFull = String(from) + ":00";
+    String toFull = String(to) + ":59";
+
     int count = 0;
     int chunk = 0;
 
-    Serial.println("Empfangene Intervalle:");
+    Serial.println("Empfangenes Intervall:");
 
-    for (JsonObject interval : intervals)
+    Serial.print("  from: ");
+    Serial.println(from);
+
+    Serial.print("  to:   ");
+    Serial.println(to);
+
+    String filePath = sd_getFilePath(from);
+
+    Serial.print("Lese Tages-Datei: ");
+    Serial.println(filePath.c_str());
+
+    File file = SD.open(
+        filePath.c_str(),
+        FILE_READ
+    );
+
+    if (file)
     {
-        const char* from = interval["from"];
-        const char* to = interval["to"];
-
-        Serial.print("  from: ");
-        Serial.println(from);
-
-        Serial.print("  to:   ");
-        Serial.println(to);
-    }
-
-    while (true)
-    {
-        std::string filename =
-            sd_getWeekFilename(currentWeek);
-
-        Serial.print("Lese Wochen-Datei: ");
-        Serial.println(filename.c_str());
-
-        File file = SD.open(
-            filename.c_str(),
-            FILE_READ
-        );
-
-        if (file)
+        while(file.available())
         {
-            while(file.available())
+            String line = file.readStringUntil('\n');
+            line.trim();
+
+            // Header überspringen
+            if(line == "Zeit,Temperatur,Feuchte,Druck,Millis")
+                continue;
+
+            int comma1 = line.indexOf(',');
+            int comma2 = line.indexOf(',', comma1 + 1);
+            int comma3 = line.indexOf(',', comma2 + 1);
+            int comma4 = line.indexOf(',', comma3 + 1);
+
+            if(comma1 == -1 || comma2 == -1 || comma3 == -1 || comma4 == -1)
+                continue;
+
+            String timestamp = line.substring(0, comma1);
+
+            // Leere Zeilen ignorieren
+            if(timestamp.startsWith("0"))
+                continue;
+
+            if (timestamp < fromFull ||
+                timestamp > toFull)
             {
-                String line = file.readStringUntil('\n');
-                line.trim();
-
-                // Header überspringen
-                if(line == "Zeit,Temperatur,Feuchte,Druck,Millis")
-                    continue;
-
-                int comma1 = line.indexOf(',');
-                int comma2 = line.indexOf(',', comma1 + 1);
-                int comma3 = line.indexOf(',', comma2 + 1);
-                int comma4 = line.indexOf(',', comma3 + 1);
-
-                if(comma1 == -1 || comma2 == -1 || comma3 == -1 || comma4 == -1)
-                    continue;
-
-                String timestamp = line.substring(0, comma1);
-
-                // Leere Zeilen ignorieren
-                if(timestamp.startsWith("0"))
-                    continue;
-
-                bool requested = false;
-
-                for (JsonObject interval : intervals)
-                {
-                    const char* from =
-                        interval["from"];
-
-                    const char* to =
-                        interval["to"];
-
-                    String fromFull =
-                        String(from) + ":00";
-
-                    String toFull =
-                        String(to) + ":59";
-
-                    if (timestamp >= fromFull &&
-                        timestamp <= toFull)
-                    {
-                        Serial.print("Treffer: ");
-                        Serial.println(timestamp);
-                        requested = true;
-                        break;
-                    }
-                }
-
-                if(!requested) // if data point requested, i.e. with a given interval
-                    continue;
-
-                float temperature =
-                    line.substring(
-                        comma1 + 1,
-                        comma2
-                    ).toFloat();
-
-                float humidity =
-                    line.substring(
-                        comma2 + 1,
-                        comma3
-                    ).toFloat();
-
-                float pressure =
-                    line.substring(
-                        comma3 + 1,
-                        comma4
-                    ).toFloat();
-
-                JsonObject entry =
-                    history.add<JsonObject>();
-                
-                entry["timestamp"] = timestamp;
-                entry["temp"] = temperature;
-                entry["humidity"] = humidity;
-                entry["pressure"] = pressure;
-
-                
-                count++;
-                if(count == 10)
-                {
-                    chunk++;
-                    Serial.print("Zwischenspeicher: ");
-                    Serial.println(chunk);
-                    doc["chunk"] = chunk;
-                    doc["last"] = false;
-
-                    String output;
-                    serializeJson(doc, output);
-
-                    mqttClient.publish(
-                        "weather/history/data",
-                        output.c_str()
-                    );
-                    history.clear();
-                    count = 0;
-                }
+                continue;
             }
 
+            float temperature =
+                line.substring(
+                    comma1 + 1,
+                    comma2
+                ).toFloat();
+
+            float humidity =
+                line.substring(
+                    comma2 + 1,
+                    comma3
+                ).toFloat();
+
+            float pressure =
+                line.substring(
+                    comma3 + 1,
+                    comma4
+                ).toFloat();
+
+            JsonObject entry =
+                history.add<JsonObject>();
             
-            file.close();
-        }
-        else
-        {
-            Serial.print("Wochen-Datei konnte nicht geoeffnet werden: ");
-            Serial.println(filename.c_str());
-        }
+            entry["timestamp"] = timestamp;
+            entry["temperature"] = temperature;
+            entry["humidity"] = humidity;
+            entry["pressure"] = pressure;
 
-        // Letzte benötigte Woche erreicht?
-        if (
-            currentWeek.year == lastWeek.year &&
-            currentWeek.week == lastWeek.week
-        )
-        {
-            break;
-        }
+            count++;
+            if(count == 10)
+            {
+                chunk++;
+                Serial.print("Chunk: ");
+                Serial.print(chunk);
+                Serial.println(" gesendet.");
+                doc["chunk"] = chunk;
+                doc["last"] = false;
 
-        currentWeek = getNextWeek(currentWeek);
+                String output;
+                serializeJson(doc, output);
+
+                mqttClient.publish(
+                    "weather/history/data",
+                    output.c_str()
+                );
+                history.clear();
+                count = 0;
+            }
+        }
+        
+        file.close();
+    }
+    else
+    {
+        Serial.print("Tages-Datei konnte nicht geoeffnet werden: ");
+        Serial.println(filePath.c_str());
     }
 
     // Restliche Daten senden, falls vorhanden
     if (count > 0)
     {
         chunk++;
-        Serial.print("Letzter Chunk: ");
-        Serial.println(chunk);
+        Serial.print("Letzter Chunk ");
+        Serial.print("Nr.: ");
+        Serial.print(chunk);
+        Serial.println("gesendet.");
         doc["last"] = true;
         doc["chunk"] = chunk;
 
@@ -888,206 +899,144 @@ String sd_readHistoryIntervals(JsonArray& intervals)
             output.c_str()
         );
     }
-
-    return "";
 }
 
-std::string sd_getWeekFilename(const WeekInfo& weekInfo)
-{
+void sd_readHistory(
+    String from,
+    String to,
+    std::function<void(const String&)> sendChunk)
+{    
+    bool firstEntry = true; //First entry of streamed JSON string
 
-    char filename[64];
+    String filePath = sd_getFilePath(from);
 
-    snprintf(filename,
-             sizeof(filename),
-             "/weather/%04d/weather_%04d-W%02d.csv",
-             weekInfo.year,
-             weekInfo.year,
-             weekInfo.week);
-
-    return std::string(filename);
-}
-
-bool parseTimestamp(
-    const String& timestamp,
-    struct tm& timeinfo
-)
-{
-    memset(&timeinfo, 0, sizeof(timeinfo));
-
-    int year;
-    int month;
-    int day;
-    int hour;
-    int minute;
-    int second = 0;
-
-    int result = sscanf(
-        timestamp.c_str(),
-        "%d-%d-%d %d:%d:%d",
-        &year,
-        &month,
-        &day,
-        &hour,
-        &minute,
-        &second
+    File file = SD.open(
+        filePath.c_str(),
+        FILE_READ
     );
 
-    if (result < 5)
+    Serial.print("Lese Datei: ");
+    Serial.println(filePath.c_str());
+
+    if (file)
     {
-        return false;
+        Serial.println("Datei erfolgreich geöffnet");
+    }
+    else
+    {
+        Serial.println("Datei konnte NICHT geöffnet werden");
     }
 
-    timeinfo.tm_year = year - 1900;
-    timeinfo.tm_mon = month - 1;
-    timeinfo.tm_mday = day;
-    timeinfo.tm_hour = hour;
-    timeinfo.tm_min = minute;
-    timeinfo.tm_sec = second;
-
-    mktime(&timeinfo);
-
-    return true;
-}
-
-bool getHistoryWeekRange(
-    JsonArray& intervals,
-    WeekInfo& firstWeek,
-    WeekInfo& lastWeek
-)
-{
-    if (intervals.isNull() || intervals.size() == 0)
+    if (file)
     {
-        return false;
-    }
-
-    JsonObject firstInterval = intervals[0];
-    JsonObject lastInterval = intervals[intervals.size() - 1];
-
-    const char* firstTimestamp = firstInterval["from"];
-    const char* lastTimestamp = lastInterval["to"];
-
-    if (firstTimestamp == nullptr ||
-        lastTimestamp == nullptr)
-    {
-        return false;
-    }
-
-    struct tm firstTime;
-    struct tm lastTime;
-
-    if (!parseTimestamp(
-            String(firstTimestamp),
-            firstTime))
-    {
-        return false;
-    }
-
-    if (!parseTimestamp(
-            String(lastTimestamp),
-            lastTime))
-    {
-        return false;
-    }
-
-    firstWeek = getWeekInfo(firstTime);
-    lastWeek = getWeekInfo(lastTime);
-
-    return true;
-}
-
-String sd_readHistoryDebug(String from, String to)
-{
-    struct tm fromTime{};
-
-    if (!parseTimestamp(from, fromTime))
-    {
-        return "";
-    }
-
-    struct tm toTime{};
-
-    if (!parseTimestamp(to, toTime))
-    {
-        return "";
-    }
-
-    WeekInfo fromWeek = getWeekInfo(fromTime);
-    WeekInfo toWeek = getWeekInfo(toTime);
-
-    std::string filename = sd_getWeekFilename(fromWeek);
-
-    JsonDocument doc;
-    JsonArray history = doc.to<JsonArray>();
-
-    File file = SD.open(filename.c_str(), FILE_READ);
-
-    if (!file)
-    {
-        return "";
-    }
-
-    file.readStringUntil('\n');
-
-    while (file.available())
-    {
-        String line = file.readStringUntil('\n');
-        line.trim();
-
-        if (line.length() == 0)
+        while (file.available())
         {
-            continue;
+            String line = file.readStringUntil('\n');
+
+            line.trim();
+
+            // Header überspringen
+            if (line ==
+                "Zeit,Temperatur,Feuchte,Druck,Millis")
+            {
+                continue;
+            }
+
+            int comma1 =
+                line.indexOf(',');
+
+            int comma2 =
+                line.indexOf(
+                    ',',
+                    comma1 + 1
+                );
+
+            int comma3 =
+                line.indexOf(
+                    ',',
+                    comma2 + 1
+                );
+
+            int comma4 =
+                line.indexOf(
+                    ',',
+                    comma3 + 1
+                );
+
+            if (comma1 == -1 ||
+                comma2 == -1 ||
+                comma3 == -1 ||
+                comma4 == -1)
+            {
+                continue;
+            }
+
+            String timestamp =
+                line.substring(
+                    0,
+                    comma1
+                );
+
+            if (timestamp.startsWith("0"))
+            {
+                continue;
+            }
+
+            String fromTimestamp =
+                from + ":00";
+
+            String toTimestamp =
+                to + ":59";
+
+            if (timestamp > toTimestamp)
+            {
+                break;
+            }
+
+            if (timestamp < fromTimestamp)
+            {
+                continue;
+            }
+
+            float temperature =
+                line.substring(
+                    comma1 + 1,
+                    comma2
+                ).toFloat();
+
+            float humidity =
+                line.substring(
+                    comma2 + 1,
+                    comma3
+                ).toFloat();
+
+            float pressure =
+                line.substring(
+                    comma3 + 1,
+                    comma4
+                ).toFloat();
+
+            JsonDocument entry;
+
+            entry["timestamp"] = timestamp;
+            entry["temperature"] = temperature;
+            entry["humidity"] = humidity;
+            entry["pressure"] = pressure;
+
+            String json;
+
+            serializeJson(entry.as<JsonObject>(), json);
+
+            if (!firstEntry)
+            {
+                sendChunk(",");
+            }
+
+            firstEntry = false;
+
+            sendChunk(json);
         }
 
-        int separator1 = line.indexOf(',');
-        int separator2 = line.indexOf(',', separator1 + 1);
-        int separator3 = line.indexOf(',', separator2 + 1);
-        int separator4 = line.indexOf(',', separator3 + 1);
-
-        String timestamp = line.substring(0, separator1);
-
-        String temperature = line.substring(
-            separator1 + 1,
-            separator2
-        );
-
-        String humidity = line.substring(
-            separator2 + 1,
-            separator3
-        );
-
-        String pressure = line.substring(
-            separator3 + 1,
-            separator4
-        );
-
-        String millis = line.substring(
-            separator4 + 1
-        );
-
-        String fromTimestamp = from + ":00";
-        String toTimestamp = to + ":59";
-
-        if (timestamp < fromTimestamp || timestamp > toTimestamp)
-        {
-            continue;
-        }
-
-        JsonObject entry = history.add<JsonObject>();
-
-        entry["timestamp"] = timestamp;
-        entry["temperature"] = temperature.toFloat();
-        entry["humidity"] = humidity.toFloat();
-        entry["pressure"] = pressure.toFloat();
-        entry["millis"] = millis.toFloat();
+        file.close();
     }
-    
-    file.close();
-
-    String response;
-    serializeJson(doc, response);
-
-    return response;
-
-    return "";        
-
 }

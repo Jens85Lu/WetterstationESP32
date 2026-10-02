@@ -26,13 +26,13 @@ void scheduler_run()
 
     if (now - lastSensorTime >= sensorInterval) {
 
-        lastSensorTime = now;
+        lastSensorTime += sensorInterval;
 
         sensors_read();
         update_appData();
         oled_history_update();
         
-        if (mean_update()) {
+        if (mean_update(app)) {
 
             sd_saveData(app, app.tempMean, app.humidityMean, app.pressureMean);
 

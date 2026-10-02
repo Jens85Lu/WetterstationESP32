@@ -27,11 +27,14 @@ void mqtt_connect()
 
     Serial.println("MQTT connecting...");
 
-    if (mqttClient.connect("WetterstationESP32",
-                            "weather/status",
-                            0,
-                            true,
-                            "offline"))
+    if (mqttClient.connect(
+            "WetterstationESP32",
+            "weather/status",
+            0,
+            true,
+            "offline"
+        )
+    )
     {
         Serial.println("MQTT connected");
 
@@ -72,7 +75,7 @@ void sendLiveData(const AppData& app)
 
     JsonDocument doc;
 
-    doc["temp"] = app.tempMean; // Alle 30 Samples à 2 Sekunden = 1 Minute Mittelwert
+    doc["temperature"] = app.tempMean; // Alle 30 Samples à 2 Sekunden = 1 Minute Mittelwert
     doc["humidity"] = app.humidityMean;
     doc["pressure"] = app.pressureMean;
 
@@ -170,15 +173,15 @@ void mqtt_callback(char* topic, byte* payload, unsigned int length)
     if (strcmp(type, "history") == 0)
     {
         Serial.println("Request:History");
-        JsonArray intervals = doc["intervals"];
+        JsonObject interval = doc["interval"];
 
-        if (intervals.isNull())
+        if (interval.isNull())
         {
-            Serial.println("JSON Fehler: 'intervals' fehlt");
+            Serial.println("JSON Fehler: 'interval' fehlt");
             return;
         }
 
-        sd_readHistoryIntervals(intervals);
+        sd_readHistoryMQTT(interval);
         
         return;
     }

@@ -67,38 +67,3 @@ String getTimestamp(const AppData& app)
     
     return String(timestamp);
 }
-
-WeekInfo getWeekInfo(const struct tm& timeinfo)
-{
-    WeekInfo info;
-
-    char year[5];
-    char week[3];
-
-    strftime(year, sizeof(year), "%G", &timeinfo);
-    strftime(week, sizeof(week), "%V", &timeinfo);
-
-    info.year = atoi(year);
-    info.week = atoi(week);
-
-    return info;
-
-}
-
-
-WeekInfo getNextWeek(const WeekInfo& currentWeek)
-{
-    struct tm timeinfo = {};
-
-    timeinfo.tm_year = currentWeek.year - 1900;
-    timeinfo.tm_mon  = 0;
-    timeinfo.tm_mday = 4;
-
-    mktime(&timeinfo);
-
-    timeinfo.tm_mday += currentWeek.week * 7;
-
-    mktime(&timeinfo);
-
-    return getWeekInfo(timeinfo);
-}

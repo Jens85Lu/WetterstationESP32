@@ -80,20 +80,47 @@ void setup() {
 
     server.on("/api/history", HTTP_GET, []() {
 
-        if (!server.hasArg("from") || !server.hasArg("to"))
-        {
-            server.send(
-                400,
-                "application/json",
-                "{\"error\":\"Parameter from und to erforderlich\"}"
-            );
-            return;
-        }
+        Serial.println("HTTP: /api/history aufgerufen");
 
         String from = server.arg("from");
         String to = server.arg("to");
 
-        String response = sd_readHistoryDebug(from, to);
+        Serial.print("from: ");
+        Serial.println(from);
+
+        Serial.print("to: ");
+        Serial.println(to);
+
+        Serial.println("Starte sd_readHistory...");
+
+        unsigned long start = millis();
+
+        server.setContentLength(CONTENT_LENGTH_UNKNOWN);
+
+        server.send(
+            200,
+            "application/json",
+            "["
+        );
+
+        sd_readHistory(
+            from,
+            to,
+            [&](const String& chunk)
+            {
+                server.sendContent(chunk);
+            }
+        );
+
+        server.sendContent("]");
+
+        Serial.println("HTTP Antwort gesendet.");
+
+    });
+
+    server.on("/api/sync-info", HTTP_GET, []() {
+
+        String response = sd_getSyncInfo();
 
         server.send(
             200,
@@ -151,7 +178,7 @@ void loop() {
         lastMQTTTry = millis();
         mqtt_connect();
     }
-    
+
     mqttClient.loop();
 
     // =========================

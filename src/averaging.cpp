@@ -8,7 +8,7 @@ constexpr int OLED_HISTORY_AVERAGE_COUNT = 180; // später: HISTORY_AVERAGE_COUN
 constexpr int MEAN_AVERAGE_COUNT = 30; // Anzahl der Messungen für den Mittelwert
 
 
-bool mean_update() {
+bool mean_update(AppData& app) {
     static float tempSum = 0.0f;
     static float humiditySum = 0.0f;
     static float pressureSum = 0.0f;

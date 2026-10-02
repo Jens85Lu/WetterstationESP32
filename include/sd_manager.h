@@ -4,10 +4,10 @@
 #include <Arduino.h>
 #include <ArduinoJson.h>
 #include "time_manager.h"
+#include <functional>
 
 
 void sd_init();
-
 
 void sd_saveData(
     const AppData& app,
@@ -19,21 +19,18 @@ void sd_saveData(
 bool sd_isReady();
 bool sd_wasRecentlyWritten();
 
-bool sd_weekFileHasData(const String& filename);
+String sd_getFilePath(const String& timestamp);
 
-bool sd_getFirstWeek(WeekInfo& firstWeek);
-bool sd_getLatestWeek(WeekInfo& latestWeek);
-
-std::string sd_getWeekFilename(const WeekInfo& weekInfo);
 String sd_getFirstTimestamp();
-String sd_getLatestTimestamp();
-
-bool parseTimestamp(const String& timestamp, struct tm& timeinfo);
-bool getHistoryWeekRange(JsonArray& intervals, WeekInfo& firstWeek, WeekInfo& lastWeek);
+String sd_getLastTimestamp();
 
 String sd_getSyncInfo();
 
-String sd_readHistoryIntervals(JsonArray& intervals);
+void sd_readHistoryMQTT(JsonObject& interval);
 
-String sd_readHistoryDebug(String from, String to);
+void sd_readHistory(
+    String from,
+    String to,
+    std::function<void(const String&)> sendChunk);
+    
 
