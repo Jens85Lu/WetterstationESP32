@@ -4,19 +4,20 @@
 #include <Arduino.h>
 #include <time.h>
 
-void time_init() {
 
-    configTime(
-        3600, //UTC + 1
-        3600, // Sommerzeit
-        "pool.ntp.org");
+void time_init() {
+    configTzTime(
+        "CET-1CEST,M3.5.0,M10.5.0/3",
+        "pool.ntp.org"
+    );
+}
 
         /* später:
         setenv("TZ",
        "CET-1CEST,M3.5.0,M10.5.0/3",
        1);
         tzset();*/
-}
+
 
 bool getTimeInfo(struct tm& timeinfo)
 {
