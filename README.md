@@ -129,7 +129,7 @@ The HTTP and MQTT interfaces operate independently.
 
 ## Gateway integration
 
-The ESP32 is the central measurement and storage device. Two separate gateway systems access its historical data and maintain their own databases.
+The ESP32 is the central measurement and storage device. Two independent gateway systems access its historical data, each using its own synchronization logic and maintaining a separate database.
 
 ```mermaid
 flowchart TB
