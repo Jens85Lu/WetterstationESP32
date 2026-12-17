@@ -133,28 +133,23 @@ The ESP32 is the central measurement and storage device. Two separate gateway sy
 
 ```mermaid
 flowchart TB
-    ESP[ESP32 Weather Station]
-
-    SD[(SD Card<br/>Daily CSV files)]
-    MQTT[MQTT Interface]
-    HTTP[HTTP Interface]
+    ESP["ESP32 Weather Station"]
+    SD[("SD Card: Daily CSV files")]
+    MQTT["MQTT Interface"]
+    HTTP["HTTP Interface"]
 
     ESP --- SD
     ESP --- MQTT
     ESP --- HTTP
 
-    MQTT --> CG[C++ Weather Gateway]
-    CG --> DB1[(SQLite Database)]
-    DB1 --> API[FastAPI]
-    API --> WEB[Web Dashboard<br/>HTML / CSS / JavaScript / Chart.js]
+    MQTT --> CG["C++ Weather Gateway"]
+    CG --> DB1[("SQLite Database")]
+    DB1 --> API["FastAPI"]
+    API --> WEB["Web Dashboard (HTML, CSS, JavaScript, Chart.js)"]
 
-    HTTP --> NR[Node-RED Gateway]
-    NR --> DB2[(Separate SQLite Database)]
-    DB2 --> DASH[Node-RED Dashboard]
-
-    style ESP fill:#dceeff,stroke:#3675a9,color:#111
-    style CG fill:#e7f3e7,stroke:#528452,color:#111
-    style NR fill:#fff0d9,stroke:#b88736,color:#111
+    HTTP --> NR["Node-RED Gateway"]
+    NR --> DB2[("SQLite Database")]
+    DB2 --> DASH["Node-RED Dashboard"]
 ```
 
 ### C++ gateway
