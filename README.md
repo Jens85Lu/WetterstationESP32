@@ -180,6 +180,13 @@ Both gateways operate in parallel and maintain separate databases. They do not d
 |---|---|---|
 | ![Temperature](docs/Temperature.jpg) | ![Humidity](docs/Humidity.jpg) | ![Pressure](docs/Pressure.jpg) |
 
+### iPhone Dashboard
+
+<p align="center">
+  <img src="docs/NodeRED_dashboard_iphone1.jpg" width="250" alt="Dashboard view 1">
+  <img src="docs/NodeRED_dashboard_iphone2.jpg" width="250" alt="Dashboard view 2">
+</p>
+
 ## Software and development environment
 
 - C++
