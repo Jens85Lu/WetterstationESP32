@@ -172,7 +172,7 @@ Both gateways operate in parallel and maintain separate databases. They do not d
 
 ### Weather station
 
-![Weather station](docs/MainDisplay.jpg)
+<img src="docs/weatherstation.jpg" alt="Weather Station" width="500">
 
 ### Display views
 
