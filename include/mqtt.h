@@ -4,7 +4,7 @@
 #include <PubSubClient.h>
 #include "app_data.h"
 
-#define MQTT_SERVER "192.168.0.193"
+#define MQTT_SERVER "192.168.0.19"
 #define MQTT_PORT 1883
 
 

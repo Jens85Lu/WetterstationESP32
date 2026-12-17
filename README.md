@@ -1,107 +1,223 @@
-# 🌦️ Weather Station ESP32
+# ESP32 Weather Station
 
-<p align="center">
-  <img src="docs/weatherstation.jpg" width="500">
-</p>
+An ESP32-based weather station for measuring, displaying and storing local weather data. The firmware combines environmental sensors, an OLED user interface, SD-card logging and network interfaces for accessing current and historical measurements.
 
-ESP32-based weather station with OLED user interface, historical data logging trend analysis.
+The project also provides the data source for two independent gateway systems: a C++ application communicating via MQTT and a Node-RED system using HTTP requests.
 
----
+## Features
 
-## 🔧 Hardware
+- **Environmental measurements**
+  - Air temperature and relative humidity using a DHT22
+  - Atmospheric pressure using a BMP280
+- **Local display**
+  - SH1106 OLED display (128 × 64 pixels)
+  - Multiple views for current measurements and historical data
+  - Graphical presentation of measurement history
+- **Data acquisition and processing**
+  - Periodic sensor sampling
+  - Averaging of measured values
+  - Calculation and presentation of minimum and maximum values
+  - Weather trend information
+- **Local data storage**
+  - CSV logging to an SD card
+  - Daily data files organized in a year/month directory structure
+- **Network connectivity**
+  - Wi-Fi connection management
+  - NTP time synchronization
+  - MQTT communication
+  - HTTP server for historical data requests
+- **Device interaction**
+  - Push-button operation
+  - Status LED
+  - Over-the-air (OTA) firmware updates
 
-* ESP32-WROOM-32
-* DHT22 (Temperature & Humidity) über GPIO
-* BMP280 (Air Pressure) über I2C
-* SH1106 OLED Display (I2C)
-* Push Button
+## Hardware
 
----
+| Component | Function | Interface |
+|---|---|---|
+| ESP32 development board | Main controller | — |
+| DHT22 | Air temperature and humidity | Digital |
+| BMP280 | Atmospheric pressure | I²C |
+| SH1106 OLED | Local display | I²C |
+| MicroSD card module | Measurement storage | SPI |
+| Push button | User interaction | Digital |
+| Status LED | Device status | Digital |
 
-## ✨ Features
+The BMP280 and OLED share the I²C bus.
 
-* Temperature measurement
-* Humidity measurement
-* Air pressure measurement
-* Sea-level pressure correction
-* OLED user interface
-* Min / Max statistics
-* Historical data buffer
-* Temperature graph
-* Humidity graph
-* Pressure graph
-* Weather tendency detection
-* Screen saver mode
-* Button-controlled navigation
+### Pin assignment
 
----
+| Component | ESP32 pin |
+|---|---:|
+| DHT22 | GPIO 4 |
+| I²C SDA | GPIO 21 |
+| I²C SCL | GPIO 22 |
+| SD card CS | GPIO 5 |
+| Push button | GPIO 17 |
+| Status LED | GPIO 2 |
 
-## 📊 Wiring
+## Firmware architecture
 
-| Component | Signal | ESP32 Pin |
-| --------- | ------ | --------- |
-| DHT22     | Data   | GPIO17    |
-| BMP280    | SDA    | GPIO21    |
-| BMP280    | SCL    | GPIO22    |
-| OLED      | SDA    | GPIO21    |
-| OLED      | SCL    | GPIO22    |
-| Button    | Signal | GPIO16    |
-| LED       | Output | GPIO2     |
+The firmware is written in C++ using the Arduino framework and is organized into separate modules. This keeps hardware access, data processing, communication and user-interface logic largely independent.
 
----
+| Module | Responsibility |
+|---|---|
+| `main.cpp` | System initialization and main application |
+| `sensors.cpp` | Coordination of sensor measurements |
+| `dht_sensor.cpp` | DHT22 sensor interface |
+| `bmp280.cpp` | BMP280 sensor interface and pressure processing |
+| `averaging.cpp` | Measurement averaging and derived values |
+| `scheduler.cpp` | Coordination of periodic tasks |
+| `app_data.cpp` | Central application data |
+| `display.cpp` | OLED initialization and display handling |
+| `weather_ui.cpp` | Weather information and graphical presentation |
+| `ui_manager.cpp` | Display pages and user interaction |
+| `button.cpp` | Button input handling |
+| `led.cpp` | Status LED |
+| `sd_manager.cpp` | SD-card access and data logging |
+| `mqtt.cpp` | MQTT communication |
+| `wifi_manager.cpp` | Wi-Fi connection management |
+| `time_manager.cpp` | Time synchronization and timestamps |
 
-## 📁 Project Structure
+## Measurement processing and data storage
+
+Sensor measurements are acquired periodically and processed before being presented or stored.
+
+Averaging reduces short-term fluctuations in the raw sensor readings. The resulting values are used by the display, historical graphs and data logging.
+
+Measurements are stored as CSV files on the SD card. The storage structure is organized by year and month, with a separate file for each day:
 
 ```text
-src/
-include/
-lib/
-platformio.ini
+/weather/
+└── YYYY/
+    └── MM/
+        ├── weather_YYYY-MM-DD.csv
+        ├── weather_YYYY-MM-DD.csv
+        └── ...
 ```
 
----
+This daily file structure also supports historical data requests over longer time ranges. The gateways divide synchronization requests into individual daily intervals, allowing the ESP32 to serve the corresponding files separately.
 
-## OLED Screen
+## Communication interfaces
 
-<p align="center">
-  <img src="docs/Temperature.jpg" width="500">
-</p>
+The weather station provides two network interfaces for external systems.
 
+### MQTT
 
+MQTT is used for communication with the C++ weather gateway.
 
----
+The firmware publishes current weather information and device status. Historical data can be requested by a gateway and transferred via MQTT.
 
-## 🎯 Learning Goals
+Relevant topics include:
 
-* ESP32 development
-* Embedded software architecture
-* Sensor integration
-* OLED graphics
-* Ring buffer data processing
-* Historical trend analysis
-* Modular C++ design
-* WiFi connectivity
-* NTP time synchronization
+| Topic | Purpose |
+|---|---|
+| `weather/status` | Device status |
+| `weather/live` | Current measurements |
+| `weather/history/request` | Request historical measurements |
+| `weather/history/data` | Transfer historical measurements |
 
----
+The MQTT broker is configured separately from the firmware source code.
 
-## 🚀 Planned Features
+### HTTP
 
-* OTA updates
-* MQTT support
-* Web dashboard
-* Home Assistant integration
-* PCB and protection case
+The ESP32 also runs an HTTP server that provides access to historical measurements.
 
-## v2.1
-- WiFi support
-- Automatic reconnect
-- NTP clock synchronization
-- Redesigned main screen
-- 24h stability test passed
+This interface is used by the Node-RED gateway. It allows the gateway to request data for specific time intervals without relying on MQTT.
 
-### v2.0
-- ESP32 port
-- OLED UI
-- History graphs
+The HTTP and MQTT interfaces operate independently.
 
+## Gateway integration
+
+The ESP32 is the central measurement and storage device. Two separate gateway systems access its historical data and maintain their own databases.
+
+```mermaid
+flowchart TB
+    ESP[ESP32 Weather Station]
+
+    SD[(SD Card<br/>Daily CSV files)]
+    MQTT[MQTT Interface]
+    HTTP[HTTP Interface]
+
+    ESP --- SD
+    ESP --- MQTT
+    ESP --- HTTP
+
+    MQTT --> CG[C++ Weather Gateway]
+    CG --> DB1[(SQLite Database)]
+    DB1 --> API[FastAPI]
+    API --> WEB[Web Dashboard<br/>HTML / CSS / JavaScript / Chart.js]
+
+    HTTP --> NR[Node-RED Gateway]
+    NR --> DB2[(Separate SQLite Database)]
+    DB2 --> DASH[Node-RED Dashboard]
+
+    style ESP fill:#dceeff,stroke:#3675a9,color:#111
+    style CG fill:#e7f3e7,stroke:#528452,color:#111
+    style NR fill:#fff0d9,stroke:#b88736,color:#111
+```
+
+### C++ gateway
+
+The C++ gateway communicates with the ESP32 via MQTT.
+
+It synchronizes historical measurements with its own SQLite database. Its synchronization logic identifies missing time ranges, splits them at day boundaries and requests the corresponding daily data from the ESP32.
+
+The stored data is made available through a FastAPI backend and a web dashboard built with HTML, CSS, JavaScript and Chart.js.
+
+### Node-RED gateway
+
+The Node-RED system uses the ESP32 HTTP interface.
+
+It independently determines which historical intervals need to be synchronized and divides requests into daily intervals. The retrieved data is stored in its own SQLite database and presented through a Node-RED dashboard, including charts for mobile access.
+
+Both gateways operate in parallel and maintain separate databases. They do not depend on each other.
+
+## Project images
+
+### Weather station
+
+![Weather station](docs/weatherstation.jpg)
+
+### Display views
+
+| Temperature | Humidity | Pressure |
+|---|---|---|
+| ![Temperature](docs/Temperature.jpg) | ![Humidity](docs/Humidity.jpg) | ![Pressure](docs/Pressure.jpg) |
+
+## Software and development environment
+
+- C++
+- ESP32
+- Arduino framework
+- PlatformIO
+- Visual Studio Code
+- MQTT
+- HTTP
+- SD-card CSV storage
+
+## Installation and setup
+
+### Requirements
+
+- Visual Studio Code
+- PlatformIO IDE extension
+- ESP32 development board
+- Required sensors and display
+- MicroSD card module
+
+### Configuration
+
+1. Clone the repository.
+2. Open the project in Visual Studio Code with PlatformIO installed.
+3. Create the local configuration file based on `include/secrets_example.h`.
+4. Enter the Wi-Fi credentials and network configuration required by the installation.
+5. Configure the MQTT broker connection.
+6. Connect the hardware according to the pin assignment.
+7. Build and upload the firmware using PlatformIO.
+
+**Note:** Network credentials and other private configuration values should remain local and must not be committed to the repository.
+
+## Future development
+
+The project is under continuous development. Further sensor integration and improvements to measurement processing and data presentation are planned.
