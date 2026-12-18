@@ -13,6 +13,7 @@ The project also provides the data source for two independent gateway systems: a
   - SH1106 OLED display (128 × 64 pixels)
   - Multiple views for current measurements and historical data
   - Graphical presentation of measurement history
+  - Display of 12h window with 1h ticks
 - **Data acquisition and processing**
   - Periodic sensor sampling
   - Averaging of measured values
